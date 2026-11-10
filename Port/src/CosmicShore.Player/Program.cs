@@ -51,6 +51,14 @@ namespace CosmicShore.Player
             if (q.Anisotropy is { } a) CosmicShore.Render.RenderQuality.Anisotropy = a;
             if (q.VSync is { } v) CosmicShore.Render.RenderQuality.VSync = v;
             if (q.TargetFps is { } f) CosmicShore.Render.RenderQuality.TargetFps = f;
+            var st = Amoebius.AmoebiusProjectSettings.Load(root).Stereo;
+            if (st.Enabled is { } on) CosmicShore.Render.StereoOptions.Enabled = on;
+            if (st.EyeResolution != null)
+            {
+                if (CosmicShore.Render.StereoOptions.TryParseSize(st.EyeResolution, out int ew, out int eh))
+                { CosmicShore.Render.StereoOptions.EyeWidth = ew; CosmicShore.Render.StereoOptions.EyeHeight = eh; }
+                else Console.WriteLine($"[stereo] project setting Stereo.EyeResolution '{st.EyeResolution}' is not WxH (64 to 16384); each eye is drawn at the size it is shown at");
+            }
         }
 
         public static int Main(string[] args)
@@ -77,6 +85,7 @@ namespace CosmicShore.Player
             string trainOut = null, trainScenario = null;
             ApplyProjectQuality();
             CosmicShore.Render.RenderQuality.FromEnvironment();
+            CosmicShore.Render.StereoOptions.FromEnvironment();
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -145,6 +154,20 @@ namespace CosmicShore.Player
                     case "--render-scale" when i + 1 < args.Length:
                         float.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out CosmicShore.Render.RenderQuality.RenderScale); break;
                     case "--no-vsync": CosmicShore.Render.RenderQuality.VSync = false; break;
+                    // --stereo / --no-stereo: 3D output (two eyes, full side by side, declared to the compositor).
+                    // --stereo-eye WxH: the render resolution of each eye (default: the size one eye is shown at).
+                    // --stereo-probe [panini]: a measured scene of six cubes (see StereoProbe), for checking the 3D output's geometry.
+                    case "--stereo-probe":
+                        StereoProbe.Enabled = true;
+                        if (i + 1 < args.Length && args[i + 1] == "panini") { StereoProbe.Panini = true; i++; }
+                        break;
+                    case "--stereo": CosmicShore.Render.StereoOptions.Enabled = true; break;
+                    case "--no-stereo": CosmicShore.Render.StereoOptions.Enabled = false; break;
+                    case "--stereo-eye" when i + 1 < args.Length:
+                        if (CosmicShore.Render.StereoOptions.TryParseSize(args[++i], out int sw, out int sh))
+                        { CosmicShore.Render.StereoOptions.EyeWidth = sw; CosmicShore.Render.StereoOptions.EyeHeight = sh; }
+                        else { Console.WriteLine($"[stereo] --stereo-eye expects WxH (64 to 16384), got '{args[i]}'"); return 2; }
+                        break;
                     // --gc-latency low: .NET's SustainedLowLatency (no blocking gen-2 collections while
                     // memory allows), for an A/B of GC pauses against the default Interactive mode.
                     case "--gc-latency" when i + 1 < args.Length:

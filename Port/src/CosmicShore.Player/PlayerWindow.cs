@@ -90,6 +90,14 @@ namespace CosmicShore.Player
             };
             if (StartFullscreen) options = options with { WindowState = WindowState.Fullscreen };
             if (StartHidden) options = options with { IsVisible = false };
+            // 3D output: the window is declared before it is first shown, so the compositor never takes its first buffer for a 2D window's.
+            if (CosmicShore.Render.StereoOptions.Enabled && !StartHidden) options = options with { IsVisible = false };
+            // 3D output: an X11 window (Xwayland on a Wayland session), which is where the compositor gives it the person's depth limits.
+            if (CosmicShore.Render.StereoOptions.Enabled && OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("COSMIC_SHORE_STEREO_NO_X11") != "1")
+                PreferX11();
+            // The window is made at the size one eye is drawn at: Stereo KWin makes the declared X11 window hold both eyes.
+            if (CosmicShore.Render.StereoOptions.Enabled && CosmicShore.Render.StereoOptions.EyeWidth > 0)
+                options = options with { Size = new Vector2D<int>(CosmicShore.Render.StereoOptions.EyeWidth, CosmicShore.Render.StereoOptions.EyeHeight) };
             if (StartPosition is { } pos) options = options with { Position = new Vector2D<int>(pos.x, pos.y) };
             // COSMIC_SHORE_GLES=1 runs the desktop player on an OpenGL ES 3.0 context — the exact
             // render path a phone takes, so the mobile build can be checked without one.
@@ -97,6 +105,19 @@ namespace CosmicShore.Player
                 options = options with { API = new GraphicsAPI(ContextAPI.OpenGLES, ContextProfile.Core, ContextFlags.Default, new APIVersion(3, 0)) };
             RunOn(Window.Create(options));
         }
+
+        /// <summary>GLFW 3.4's platform hint (GLFW_PLATFORM, GLFW_PLATFORM_X11), set before GLFW starts, so a Wayland session still gives an X11 window.</summary>
+        static void PreferX11()
+        {
+            // GlfwProvider.GLFW starts GLFW on first use; the hint has to come before that, so it goes to the instance that does not.
+            try { Silk.NET.GLFW.GlfwProvider.UninitializedGLFW.Value.InitHint((Silk.NET.GLFW.InitHint)0x00050003, 0x00060004); }
+            catch (Exception e) { Console.WriteLine($"[stereo] could not ask GLFW for its X11 platform: {e.Message}"); }
+        }
+
+        /// <summary>The size one eye is shown at, as the person asked for the window (<c>--size</c>).</summary>
+        int _shownW, _shownH;
+        bool _stereo;
+        bool _warnedNoLimits;
 
         /// <summary>
         /// Runs the player on a view someone else created — a phone's full-screen GL ES surface
@@ -134,6 +155,7 @@ namespace CosmicShore.Player
         {
             _gl = GL.GetApi(_window);
             GlCaps.Detect(_gl);
+            if (CosmicShore.Render.StereoOptions.Enabled) SetupStereo();
             var dump = Environment.GetEnvironmentVariable("COSMIC_SHORE_DUMP_SHADERS");
             if (!string.IsNullOrEmpty(dump))
             {
@@ -175,12 +197,26 @@ namespace CosmicShore.Player
             SystemInfo.supportsComputeShaders = true;
             if (Control != null) { Control.Quit = () => _window.Close(); Control.FrameMs = LastFrameMs; }
             if (StartHidden && Control != null) Control.VirtualSize = (_width, _height);
-            _boot = new PlayerBoot { NoScene = ModelViewer.Path != null };
+            _boot = new PlayerBoot { NoScene = ModelViewer.Path != null || StereoProbe.Enabled };
             SessionReport.Log = _boot.Log;
             SessionReport.Frame = () => _frameIndex;
             NetTestLog.Begin(_boot.Log);
             _boot.Start(_scene);
             _tmp.Fonts = _boot.Runtime.Fonts;
+        }
+
+        /// <summary>
+        /// 3D output at start: declares the window as full side by side and shows it. When the desktop cannot take that, the player
+        /// says why and goes on in 2D (never a silent half): <see cref="StereoOutput.Status"/> holds the reason.
+        /// </summary>
+        void SetupStereo()
+        {
+            int ew = CosmicShore.Render.StereoOptions.EyeWidth > 0 ? CosmicShore.Render.StereoOptions.EyeWidth : _width;
+            int eh = CosmicShore.Render.StereoOptions.EyeHeight > 0 ? CosmicShore.Render.StereoOptions.EyeHeight : _height;
+            _shownW = _width; _shownH = _height;
+            _stereo = StereoOutput.Declare(_window, _shownW, _shownH, ew, eh);
+            Console.WriteLine($"[stereo] {StereoOutput.Status}");
+            if (!StartHidden && _window is IWindow w) w.IsVisible = true;
         }
 
         double _titleAt;
@@ -207,6 +243,7 @@ namespace CosmicShore.Player
             // cannot run away the simulation. FrameTimingManager measures the real frame in both kinds of run.
             float step = Scripted ? 1f / 60f : (float)dt;
             _inputBridge.BeforeTick();
+            StereoHotkeys.Tick();
             BeforeTick?.Invoke(step);
             _script.BeforeTick(_frameIndex);
             ArcadeAutoStart.Tick(_frameIndex);
@@ -216,6 +253,7 @@ namespace CosmicShore.Player
                 if (_frameIndex == 1) ModelViewer.Build();
                 ModelViewer.Tick(step);
             }
+            if (StereoProbe.Enabled && _frameIndex == 1) StereoProbe.Build();
             Control?.BeforeTick(_frameIndex);
             UpdateNetTitle();
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -270,6 +308,16 @@ namespace CosmicShore.Player
             // whatever the desktop allows; the window shows it scaled.
             var vs = Control?.VirtualSize;
             int w = vs?.w ?? winW, h = vs?.h ?? winH;
+            // 3D output: the window holds two eyes side by side, each w x h; Screen is one eye's size, which the game lays its UI out for.
+            bool stereo = _stereo && StereoOutput.Active && vs == null;
+            int capW = w;
+            if (stereo)
+            {
+                w = CosmicShore.Render.StereoOptions.EyeWidth > 0 ? CosmicShore.Render.StereoOptions.EyeWidth : winW / 2;
+                h = CosmicShore.Render.StereoOptions.EyeHeight > 0 ? CosmicShore.Render.StereoOptions.EyeHeight : winH;
+                if (winW < 2 * w || winH < h) return;   // the desktop has not made the window hold both eyes yet
+                capW = 2 * w;
+            }
             Screen.width = w;
             Screen.height = h;
             if (_frameIndex + 1 < RenderFrom && !_shots.ContainsKey(_frameIndex + 1) && !FrameRecorder.Wants(_frameIndex + 1) && Control is not { WantsFrame: true })
@@ -290,6 +338,8 @@ namespace CosmicShore.Player
             // connecting panel's arena view) before the screen camera, as the original does.
             foreach (var cam in Camera.allCameras)
                 if (cam.targetTexture != null) RenderToTexture(cam, force: false);
+            if (stereo) RenderStereoFrame(w, h);
+            else {
             _gpu?.Begin(1);
             Render3D(w, h);
             _gpu?.Begin(5);
@@ -299,7 +349,9 @@ namespace CosmicShore.Player
 
             _ui.Render(w, h);
             _gpu?.Begin(6);
-            if (vs != null)
+            }
+            if (stereo) { }
+            else if (vs != null)
             {
                 EnsureVirtual(w, h);
                 _present.Draw(_frame.Color, w, h, _virtualFbo);
@@ -318,12 +370,12 @@ namespace CosmicShore.Player
             _frameIndex++;
             if (_shots.TryGetValue(_frameIndex, out var path))
             {
-                Capture(path, w, h);
-                Console.WriteLine($"screenshot → {path} ({w}x{h}) frame {_frameIndex} — scene {_sceneRenderer.DrawCalls} draws / {_sceneRenderer.Instances} instances, {LastFrameMs():F0} ms/frame");
+                Capture(path, capW, h);
+                Console.WriteLine($"screenshot → {path} ({capW}x{h}) frame {_frameIndex} — scene {_sceneRenderer.DrawCalls} draws / {_sceneRenderer.Instances} instances, {LastFrameMs():F0} ms/frame");
             }
             if (FrameRecorder.TryPath(_frameIndex, out var recPath))
-                Capture(recPath, w, h);
-            Control?.AfterPresent(p => Capture(p, w, h), w, h);
+                Capture(recPath, capW, h);
+            Control?.AfterPresent(p => Capture(p, capW, h), capW, h);
             if (Scripted && _frameIndex >= _lastFrame)
             {
                 _boot.Log.PrintSummary();
@@ -332,7 +384,39 @@ namespace CosmicShore.Player
         }
 
         /// <summary>The camera's view into the HDR scene target, then the post stack into the UI frame.</summary>
-        void Render3D(int w, int h)
+        /// <summary>
+        /// One 3D frame for two eyes: the world is the same, drawn by two parallel cameras whose frusta meet at the zero-parallax
+        /// plane (never toe-in), each with its own post stack (bloom, Panini) and the UI drawn once per eye at the screen; the
+        /// left eye goes into the window's left half, the right eye into its right half, each at its own resolution.
+        /// </summary>
+        void RenderStereoFrame(int eyeW, int eyeH)
+        {
+            var cam = ScreenCamera();
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                if (!StereoOutput.HaveLimits || _frameIndex % 10 == 0) StereoOutput.ReadLimits();
+                StereoOutput.Apply(cam, eyeW);
+                if (!StereoOutput.HaveLimits && !_warnedNoLimits && _frameIndex > 120)
+                {
+                    _warnedNoLimits = true;
+                    Console.WriteLine($"[stereo] {StereoOutput.Status}");
+                }
+            }
+            for (int e = 0; e < 2; e++)
+            {
+                _gpu?.Begin(1);
+                Render3D(eyeW, eyeH, (Camera.StereoscopicEye)e);
+                _gpu?.Begin(5);
+                _frame.Bind();
+                _gl.ClearStencil(0);
+                _gl.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
+                _ui.Render(eyeW, eyeH);
+                _gpu?.Begin(6);
+                _present.Draw(_frame.Color, eyeW, eyeH, 0, e * eyeW);
+            }
+        }
+
+        void Render3D(int w, int h, Camera.StereoscopicEye? eye = null)
         {
             // Render scale: the 3D view at a multiple of the window (supersampling above 1); the
             // post stack's composite resamples it to the window. MSAA as Unity's URP asset authors it.
@@ -349,17 +433,24 @@ namespace CosmicShore.Player
             {
                 post = PostSettings.For(cam, _volumes);
                 _gpu?.Begin(2);
-                _environment.Update(_skybox);
-                BeginCamera(cam);
-                _skybox.Draw(cam);
-                _gpu?.Begin(3);
-                _sceneRenderer.GpuPass = _gpu == null ? null : _gpuSceneSplit ??= p => _gpu.Begin(7 + p);
-                _sceneRenderer.Render(cam, sw, sh);
-                _sceneRenderer.GpuPass = null;
-                EndCamera(cam);
+                // The environment (sky probe, light) is the world's, not an eye's: once a frame, with the left eye.
+                if (eye != Camera.StereoscopicEye.Right) _environment.Update(_skybox);
+                void DrawWorld()
+                {
+                    BeginCamera(cam);
+                    _skybox.Draw(cam);
+                    _gpu?.Begin(3);
+                    _sceneRenderer.GpuPass = _gpu == null ? null : _gpuSceneSplit ??= p => _gpu.Begin(7 + p);
+                    _sceneRenderer.Render(cam, sw, sh);
+                    _sceneRenderer.GpuPass = null;
+                    EndCamera(cam);
+                }
+                if (eye is { } side) cam.RenderEye(side, DrawWorld); else DrawWorld();
                 float tanY = MathF.Tan(cam.fieldOfView * 0.5f * MathF.PI / 180f);
                 post.TanHalfFovY = tanY;
                 post.TanHalfFovX = tanY * cam.aspect;
+                // The eye's frame is off axis: the Panini projection is about the optical axis, which is the frame's centre moved by -offset / plane.
+                if (eye is { } e2) post.TanCenterX = -(e2 == Camera.StereoscopicEye.Left ? -0.5f : 0.5f) * cam.stereoSeparation / cam.stereoConvergence;
             }
             else post.Panini = false;
             _gpu?.Begin(4);

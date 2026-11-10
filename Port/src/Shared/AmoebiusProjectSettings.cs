@@ -26,6 +26,7 @@ namespace Amoebius
         /// <summary>Null = Unity's EditorBuildSettings list. Otherwise the build list, in order (scene 0 boots).</summary>
         public List<SceneEntry>? Scenes { get; set; }
         public QualitySection Quality { get; set; } = new();
+        public StereoSection Stereo { get; set; } = new();
         public NetworkSection Network { get; set; } = new();
 
         public sealed class PlayerSection
@@ -57,6 +58,14 @@ namespace Amoebius
             public bool? VSync { get; set; }
             /// <summary>0 = unlimited (with vsync off).</summary>
             public int? TargetFps { get; set; }
+        }
+
+        /// <summary>3D output: two eyes handed to the compositor as one full side by side picture (the only options the player offers).</summary>
+        public sealed class StereoSection
+        {
+            public bool? Enabled { get; set; }
+            /// <summary>"WxH": the render resolution of each eye. Null = the size one eye is shown at.</summary>
+            public string? EyeResolution { get; set; }
         }
 
         /// <summary>Online play (START ONLINE): UGS, as the Unity build uses it.</summary>

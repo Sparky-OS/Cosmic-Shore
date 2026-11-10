@@ -501,6 +501,8 @@ Start a game with it shown: `--diag`, `COSMIC_SHORE_DIAG=1`, or the launcher's S
 | `--record DIR:FROM-TO` | Record frames (`tools/record_session.sh` makes a video) |
 | `--headless` · `--verbose` · `--seed S` | No window · every log channel · reproducible runs |
 | `--diag` | Start with Amoebius's diagnostics overlay shown (F3 toggles it; section 11.3) |
+| `--stereo` · `--no-stereo` · `--stereo-eye WxH` | 3D output (section 11.4b): two eyes handed to the compositor as one full side by side picture; the render resolution of each eye |
+| `--stereo-probe [panini]` | A scene of six coloured cubes at known depths, to measure the 3D output's geometry (section 11.4b) |
 | `--ugs-relay-check [REGION]` | Signs two UGS players in, allocates, joins by code and times frames through UGS Relay (the launcher's UGS CHECK) |
 | `--train train\|replay\|eval` | The game's AI genetic training (`docs/AI_TRAINING.md`) |
 
@@ -510,6 +512,30 @@ Environment variables:
 - `COSMIC_SHORE_PROFILE=b` (second install)
 - `COSMIC_SHORE_PROJECT=DIR` (use another project or packaged data)
 - `COSMIC_SHORE_GLES=1`
+- `COSMIC_SHORE_STEREO=1|0`, `COSMIC_SHORE_STEREO_EYE=WxH` (3D output, section 11.4b); the project setting is `Stereo` in `AmoebiusProject.json` (`enabled`, `eyeResolution`)
+
+### 11.4b 3D output (Linux, Stereo KWin)
+
+The player can hand a compositor that takes stereo declarations (Stereo KWin on Sparky Stereo OS) the world as two eyes: `--stereo` (or
+`COSMIC_SHORE_STEREO=1`, or `Stereo.Enabled` in the project settings). It opens an X11 window (Xwayland on a Wayland session), declares it
+once as full side by side through `libstereo-declare`, and draws the left eye into its left half and the right eye into its right half.
+The options are only these: 3D on or off, the render resolution of each eye (`--stereo-eye WxH`, default the size one eye is shown at; the
+window is made at that size and the compositor makes it hold both eyes), and F10, which opens the desktop's Display Settings. The packing
+is always full side by side; the output format, the eye swap and the depth belong to the desktop, and the player offers none of them.
+
+- **One world, two cameras.** `Camera.GetStereoViewMatrix` and `GetStereoProjectionMatrix` (Unity's names) move the camera sideways by plus
+  and minus half `stereoSeparation` and slide the frustum's window by `-offset / stereoConvergence`: parallel axes (never toe-in) whose frusta
+  meet at the zero-parallax plane. `Camera.RenderEye` makes every matrix the camera answers with the eye's for one draw. A point at depth `Z`
+  lands `m00 * separation * (1 / convergence - 1 / Z)` apart in normalised x (positive behind the plane); infinity sinks `separation * m00 / convergence`.
+- **Per eye:** the camera's draw (sky, scene, lighting at the eye's position), the post stack (bloom, Panini about the eye's own optical axis,
+  `PostSettings.TanCenterX`) and the uGUI, drawn once per eye at the screen (a flat UI has no depth of its own here). The environment probe
+  updates once a frame. Cameras aimed at a RenderTexture stay mono.
+- **Depth comes from the person's limits.** Stereo KWin writes them on the window (`_KDE_NET_WM_STEREO_DEPTH_LIMITS`, declaration support
+  version 10: sunk and popped, in the screen's pixels, from the person's settings for the screen the window is on). The separation is solved so
+  that infinity sinks exactly the sunk limit, with the plane at the vessel the camera follows (else `stereoConvergence`, 10). Without limits the
+  eyes are the same picture and the log says so; on a desktop that takes no declarations the player stays 2D and says why.
+- **Check:** `--stereo-probe [panini]` shows six coloured cubes at known depths; `tests/CosmicShore.Tests/StereoCameraTests.cs` checks the matrices
+  against the closed form.
 
 ### 11.5 The command-line tools
 
