@@ -395,7 +395,11 @@ namespace CosmicShore.Player
             if (cam != null && cam.isActiveAndEnabled)
             {
                 if (!StereoOutput.HaveLimits || _frameIndex % 10 == 0) StereoOutput.ReadLimits();
-                StereoOutput.Apply(cam, eyeW);
+                var post = PostSettings.For(cam, _volumes);
+                float tanY = MathF.Tan(cam.fieldOfView * 0.5f * MathF.PI / 180f);
+                post.TanHalfFovY = tanY;
+                post.TanHalfFovX = tanY * cam.aspect;
+                StereoOutput.Apply(cam, eyeW, PostPass.PaniniParallaxScale(post));
                 if (!StereoOutput.HaveLimits && !_warnedNoLimits && _frameIndex > 120)
                 {
                     _warnedNoLimits = true;

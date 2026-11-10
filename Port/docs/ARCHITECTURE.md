@@ -533,7 +533,9 @@ is always full side by side; the output format, the eye swap and the depth belon
 - **Depth comes from the person's limits.** Stereo KWin writes them on the window (`_KDE_NET_WM_STEREO_DEPTH_LIMITS`, declaration support
   version 10: sunk and popped, in the screen's pixels, from the person's settings for the screen the window is on). The separation is solved so
   that infinity sinks exactly the sunk limit, with the plane at the vessel the camera follows (else `stereoConvergence`, 10). Without limits the
-  eyes are the same picture and the log says so; on a desktop that takes no declarations the player stays 2D and says why.
+  eyes are the same picture and the log says so; on a desktop that takes no declarations the player stays 2D and says why. The Panini
+  projection moves each eye's image by its own local scale on the screen (about `1 / crop` in the middle, more at the sides), so the separation is divided
+  by `PostPass.PaniniParallaxScale`, the widest scale over the frame: the limit is met at the sides and never exceeded.
 - **Check:** `--stereo-probe [panini]` shows six coloured cubes at known depths; `tests/CosmicShore.Tests/StereoCameraTests.cs` checks the matrices
   against the closed form.
 

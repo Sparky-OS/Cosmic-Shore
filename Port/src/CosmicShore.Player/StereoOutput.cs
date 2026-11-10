@@ -167,16 +167,18 @@ namespace CosmicShore.Player
         /// <c>C</c> and the projection's horizontal scale <c>m00</c> (tangent units to normalised x), the two eyes' images of a point
         /// at infinity are <c>e m00 / C</c> apart in normalised x, that is <c>e m00 w / (2 C)</c> pixels of an eye <c>w</c> wide.
         /// The limit is in the pixels the eye is shown at, so it is scaled by the eye's resolution over the size it is shown at.
+        /// <paramref name="postScale"/> is how much the post stack magnifies a horizontal shift at its widest (<c>PostPass.PaniniParallaxScale</c>).
         /// No limits, no separation: both eyes are the same picture (said in <see cref="Status"/>).
         /// </summary>
-        public static void Apply(Camera cam, int eyeWidth)
+        public static void Apply(Camera cam, int eyeWidth, float postScale = 1f)
         {
             float c = PlaneDistance(cam);
             cam.stereoConvergence = c;
             if (!HaveLimits || cam.orthographic) { cam.stereoSeparation = 0f; return; }
             float m00 = cam.projectionMatrix.m00;   // the mono matrix: no eye is being drawn
             float sunkEyePx = SunkPx * eyeWidth / Math.Max(1, ShownWidth);
-            cam.stereoSeparation = 2f * c * sunkEyePx / (m00 * eyeWidth);
+            // A lens in the post stack (the Panini projection) widens the parallax on the screen: the limit is the widest, so it is never exceeded.
+            cam.stereoSeparation = 2f * c * sunkEyePx / (m00 * eyeWidth * Math.Max(1f, postScale));
         }
 
         /// <summary>How far the nearest point may be from the camera before it comes out of the screen past the popped limit: <c>C s / (s + p)</c>.</summary>
