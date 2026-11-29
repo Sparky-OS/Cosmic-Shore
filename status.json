@@ -1,18 +1,18 @@
 {
   "components": {
     "launch-flags": {
-      "commit": "51e1f1afe29cd4726643bb2c762a951fb6d11d55",
+      "commit": "6f62f3c7c9ba6fdb6a4f3606e4a70462899c23aa",
       "id": "launch-flags",
       "kind": "gate",
       "platform": "liveops",
       "result": "success",
-      "run_url": "https://github.com/Sparky-OS/Cosmic-Shore/actions/runs/46234777076",
+      "run_url": "https://github.com/Sparky-OS/Cosmic-Shore/actions/runs/46322614146",
       "schema": 1,
       "source": "Launch flags check",
       "summary": "Live flags document and Cloud Code script tests: success",
-      "updated_at": "2026-11-29T06:43:50Z"
+      "updated_at": "2026-11-29T23:19:04Z"
     }
   },
-  "generated_at": "2026-11-29T06:43:50Z",
+  "generated_at": "2026-11-29T23:19:05Z",
   "schema": 1
 }
