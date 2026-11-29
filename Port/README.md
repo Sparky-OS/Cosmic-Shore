@@ -61,6 +61,15 @@ dotnet run -c Release --project src/CosmicShore.Player
 Debug is a Unity development build. Sound comes from the vendor FMOD Studio runtime the project
 ships and the banks its FMOD Studio project built (`Cosmic Shore/Build/Desktop`).
 `COSMIC_SHORE_AUDIO=off` silences it; `COSMIC_SHORE_AUDIO=wav:PATH` records the mix to a WAV.
+
+### Stereo KWin
+
+On Linux, the player can present full side by side on an active Stereo KWin 3D output.
+F10 toggles Enable 3D while the game is open.
+Ctrl+F10 opens the desktop's Display Settings.
+Start with `--no-stereo` to keep the player flat on a 3D output.
+The desktop's ordinary window size gives the resolution of each view.
+
 On Windows, a clone made with git-lfs already has `fmodstudio.dll`; otherwise run
 `python tools\fetch_native.py --platform win-x64`. Progress and remaining gaps:
 `docs/PROGRESS_2026-09-29.md`.
